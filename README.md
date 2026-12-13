@@ -15,7 +15,15 @@ Turns a set of PNG layers into a talking 2D character for streaming: a transpare
 - silently installs the Microsoft Visual C++ Redistributable if it's missing (the one step where Windows asks for confirmation once — it's a system component, python312.dll won't start without it, but it's already present on most machines anyway);
 - creates Start Menu and desktop shortcuts, and a proper uninstall entry under "Add or remove programs".
 
-If you still get an error after installing, your antivirus most likely deleted or quarantined files under `_internal\` (unsigned PyInstaller builds sometimes trigger false positives) — check its quarantine/log and add the folder to exclusions.
+**Updating to 0.28.2 on Windows** — Exit Vocari from the system tray and run `VocariSetup-0.28.2.exe` in the same installation folder to keep your settings and downloaded voices.
+
+Silero now finishes any ongoing model computation before starting the next one after a skip. Vocari closes the audio stream when playback ends, when you skip a message, or when playback fails to start. On exit, it waits for background synthesis to finish.
+
+The installer is unsigned. You can compare its SHA-256 checksum with the one on the [Windows release page](https://github.com/sirdimitry/Vocari/releases/tag/latest) using PowerShell.
+
+```powershell
+Get-FileHash .\VocariSetup-0.28.2.exe -Algorithm SHA256
+```
 
 Want to run from source or build it yourself — see "For developers" below.
 

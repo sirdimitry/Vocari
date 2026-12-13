@@ -115,6 +115,9 @@ class TTSQueue(QObject):
             return
 
         self._cancel_deferred()  # a pending playback start or post-speech hold
+        for worker in self._synthesis_jobs.values():
+            if worker.instance_id == speaker.id and isinstance(worker.provider, SileroTTSProvider):
+                worker.cancel()
         self.audio_player.stop()  # silent, and unlike skip() it won't re-trigger on_finished
         logger.info("Пропуск фразы по хоткею: '%s' (id=%d)", speaker.text, speaker.id)
         self.window.retire_speaker(speaker.id)
@@ -320,7 +323,7 @@ class TTSQueue(QObject):
         # becomes a no-op because it's called from the wrong thread).
         worker.finished.connect(self._on_synthesized)
         worker.finished.connect(thread.quit)
-        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(worker.deleteLater)
         thread.finished.connect(self._on_synthesis_thread_finished)
         thread.finished.connect(thread.deleteLater)
         self._synthesis_jobs[thread] = worker
@@ -338,13 +341,16 @@ class TTSQueue(QObject):
             thread.requestInterruption()
             thread.quit()
         for thread, _worker in jobs:
-            if thread.isRunning():
-                thread.wait()
+            thread.wait()
             self._synthesis_jobs.pop(thread, None)
 
     @Slot()
     def _on_synthesis_thread_finished(self) -> None:
-        self._synthesis_jobs.pop(self.sender(), None)
+        thread = self.sender()
+        if thread in self._synthesis_jobs:
+            # finished can precede native thread-local destructors.
+            thread.wait()
+            self._synthesis_jobs.pop(thread)
 
     def _is_stale(self, instance_id: int) -> bool:
         """True once this instance is gone or already heading off stage —

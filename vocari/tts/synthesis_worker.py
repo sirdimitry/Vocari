@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import soundfile as sf
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Signal, Slot
 
 from vocari.logging_setup import get_logger
 from vocari.tts.base import SynthesisResult, TTSProvider
@@ -90,28 +90,32 @@ class SynthesisWorker(QObject):
             except RuntimeError:
                 pass  # the worker completed while shutdown was requesting cancellation
 
+    @Slot()
     def run(self) -> None:
-        loop = asyncio.new_event_loop()
+        # asyncio.run drains the default executor before publishing completion.
+        # Cancelling an await alone cannot stop native code in to_thread().
+        audio, error = b"", ""
         try:
-            asyncio.set_event_loop(loop)
-            task = loop.create_task(self._synthesize_all())
-            with self._lock:
-                self._loop, self._task = loop, task
-            if self._cancel_requested.is_set():
-                task.cancel()
-            audio = loop.run_until_complete(task)
-            self.finished.emit(self.instance_id, audio, "")
+            audio = asyncio.run(self._run_job())
         except asyncio.CancelledError:
-            self.finished.emit(self.instance_id, b"", "Синтез отменён")
-        except Exception as exc:  # noqa: BLE001 - surface any provider/network error to the caller
+            error = "Синтез отменён"
+        except Exception as exc:
             logger.exception("Ошибка синтеза TTS")
-            self.finished.emit(self.instance_id, b"", str(exc))
+            error = str(exc) or type(exc).__name__
+        self.finished.emit(self.instance_id, audio, error)
+
+    async def _run_job(self) -> bytes:
+        with self._lock:
+            self._loop = asyncio.get_running_loop()
+            self._task = asyncio.current_task()
+        try:
+            if self._cancel_requested.is_set():
+                raise asyncio.CancelledError
+            return await self._synthesize_all()
         finally:
             with self._lock:
                 self._task = None
                 self._loop = None
-            asyncio.set_event_loop(None)
-            loop.close()
 
     async def _synthesize_all(self) -> bytes:
         results = []

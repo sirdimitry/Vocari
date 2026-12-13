@@ -14,10 +14,8 @@ mouth/talking/level callbacks are passed fresh into each play() call rather
 than fixed at construction — the caller (TTSQueue) points them at whichever
 avatar instance is currently the speaker.
 
-Rather than a sounddevice callback (which runs on PortAudio's own thread and
-would need cross-thread marshalling into Qt), this polls elapsed wall-clock
-time on a Qt timer and reads the matching slice of the already-decoded PCM
-buffer — simpler, and plenty accurate for both use cases.
+The PortAudio callback only copies PCM. A Qt timer polls the stream and
+updates the avatar on the GUI thread.
 """
 from __future__ import annotations
 
@@ -85,6 +83,7 @@ class AudioPlayer(QObject):
         self._timer.timeout.connect(self._on_tick)
 
         self._pcm: np.ndarray | None = None
+        self._stream: sd.OutputStream | None = None
         self._samplerate = 0
         self._start_time = 0.0
         self._on_finished: Callable[[], None] | None = None
@@ -117,7 +116,24 @@ class AudioPlayer(QObject):
                 data = data.mean(axis=1)
             if volume != 1.0:
                 data = np.clip(data * volume, -1.0, 1.0)
-            sd.play(data, samplerate, latency=OUTPUT_LATENCY_S, blocksize=OUTPUT_BLOCKSIZE)
+            if not len(data):
+                raise ValueError("Empty PCM")
+            cursor = 0
+
+            def write_pcm(outdata, frames, _time, _status):
+                nonlocal cursor
+                count = min(frames, len(data) - cursor)
+                outdata[:count, 0] = data[cursor:cursor + count]
+                cursor += count
+                if cursor == len(data):
+                    outdata[count:].fill(0)
+                    raise sd.CallbackStop
+
+            self._stream = sd.OutputStream(
+                samplerate=samplerate, channels=1, dtype="float32",
+                latency=OUTPUT_LATENCY_S, blocksize=OUTPUT_BLOCKSIZE, callback=write_pcm,
+            )
+            self._stream.start()
             # The requested latency above is a real, audible delay between
             # this call and the first sample actually reaching the speakers
             # (see OUTPUT_LATENCY_S) - reading it back from the stream PortAudio
@@ -125,9 +141,9 @@ class AudioPlayer(QObject):
             # verbatim) and pushing _start_time out by that much keeps the
             # mouth/bounce polling in _on_tick() in sync with the real audio
             # instead of animating up to half a second ahead of it.
-            stream = sd.get_stream()
-            output_delay = stream.latency if stream is not None else 0.0
+            output_delay = self._stream.latency
         except Exception:
+            self._close_stream()
             logger.exception("Не удалось начать воспроизведение — считаю фразу законченной")
             on_finished()
             return
@@ -152,29 +168,33 @@ class AudioPlayer(QObject):
         stage's exit/promote logic needs no separate code path for this."""
         if self._pcm is None:
             return
-        sd.stop()
         self._finish()
 
     def stop(self) -> None:
-        if self._pcm is None:
-            return
-        sd.stop()
-        self._timer.stop()
-        self._pcm = None
-        self._envelope = 0.0
-        if self._on_talking:
-            self._on_talking(False)
-        if self._on_mouth_state:
-            self._on_mouth_state(False)
-        if self._on_audio_level:
-            self._on_audio_level(0.0)
+        """Release output without advancing the queue on skip or shutdown."""
         self._on_finished = None
-        self._on_mouth_state = None
-        self._on_talking = None
-        self._on_audio_level = None
+        self._finish()
+
+    def _close_stream(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                # PortAudio discards pending buffers on close of an active stream.
+                stream.close(ignore_errors=False)
+            except Exception:
+                logger.exception("Ошибка закрытия аудиопотока")
 
     def _on_tick(self) -> None:
-        if self._pcm is None:
+        if self._pcm is None or self._stream is None:
+            return
+        try:
+            active = self._stream.active
+        except Exception:
+            logger.exception("Ошибка проверки аудиопотока")
+            self._finish()
+            return
+        if not active:
+            self._finish()
             return
         elapsed = time.monotonic() - self._start_time
         if elapsed < 0:
@@ -187,7 +207,11 @@ class AudioPlayer(QObject):
         index = int(elapsed * self._samplerate)
         window = self._pcm[index : index + RMS_WINDOW_SAMPLES]
         if index >= len(self._pcm) or len(window) == 0:
-            self._finish()
+            # The output device can still be draining queued frames.
+            self._on_mouth_state(False)
+            if elapsed > len(self._pcm) / self._samplerate + 5.0:
+                logger.warning("Таймаут завершения аудиопотока")
+                self._finish()
             return
         rms = float(np.sqrt(np.mean(np.square(window))))
         self._on_mouth_state(rms > MOUTH_RMS_THRESHOLD)
@@ -199,6 +223,7 @@ class AudioPlayer(QObject):
 
     def _finish(self) -> None:
         self._timer.stop()
+        self._close_stream()
         self._pcm = None
         self._envelope = 0.0
         on_talking, on_mouth_state, on_audio_level = self._on_talking, self._on_mouth_state, self._on_audio_level

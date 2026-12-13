@@ -169,13 +169,26 @@ class SileroTTSProvider(TTSProvider):
         # Silero's apply_tts has no rate/volume knobs — accepted only so
         # every TTSProvider can be called the same way; playback volume is
         # applied by AudioPlayer's gain regardless of provider.
-        if lang not in self._models:
-            await asyncio.to_thread(self.preload, lang)
-        model = self._models[lang]
+        cancelled = threading.Event()
+        try:
+            return await asyncio.to_thread(self._render, lang, text, voice, cancelled)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
-        audio_tensor = await asyncio.to_thread(
-            model.apply_tts, text=text, speaker=voice, sample_rate=SAMPLE_RATE
-        )
+    def _render(self, lang: str, text: str, voice: str, cancelled: threading.Event) -> SynthesisResult:
+        # Hold the lock in the executor itself. A skipped await may return
+        # while Torch is still using the shared model on this thread.
+        with self._load_lock:
+            if cancelled.is_set():
+                raise asyncio.CancelledError
+            self._preload(lang)
+            if cancelled.is_set():
+                raise asyncio.CancelledError
+            audio_tensor = self._models[lang].apply_tts(
+                text=text, speaker=voice, sample_rate=SAMPLE_RATE
+            )
+            samples = audio_tensor.numpy().astype(np.float32)
         buffer = io.BytesIO()
-        sf.write(buffer, audio_tensor.numpy().astype(np.float32), SAMPLE_RATE, format="WAV")
+        sf.write(buffer, samples, SAMPLE_RATE, format="WAV")
         return SynthesisResult(audio=buffer.getvalue(), format="wav")
