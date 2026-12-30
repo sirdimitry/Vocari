@@ -27,12 +27,12 @@
   #define MyAppVersion "0.0.0"
 #endif
 
-#define MyAppName "Vocari"
+#define MyAppName "Vocari VoxCPM2 Preview"
 #define MyAppExeName "Vocari.exe"
 #define MyAppPublisher "Vocari"
 
 [Setup]
-AppId={{0CD8F917-C52D-4E4E-BB8E-4AF89AC20D6D}
+AppId={{F80D700B-19C7-49BE-90DC-4C5AC26936C8}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
@@ -42,16 +42,16 @@ DefaultGroupName={#MyAppName}
 ; matching how Discord/Chrome/etc. install. Without this, Setup still
 ; remembered the last-used path via AppId (Inno's default UsePreviousAppDir
 ; behavior), but still made every run click through a page to confirm it -
-; a real update should be double-click and done. A one-off custom location
-; (e.g. for testing) is still possible via the command line: VocariSetup.exe
-; /DIR="X:\some\path" works even with the page disabled.
+; a real update should be double-click and done. Preview rejects custom paths to protect stable data.
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+CloseApplications=no
+RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename=VocariSetup-{#MyAppVersion}
+OutputBaseFilename=VocariVoxCPM2PreviewSetup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\assets\branding\icon.ico
@@ -68,9 +68,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
+Source: "notices\*.txt"; DestDir: "{app}\notices"; Flags: ignoreversion
 ; A local smoke test may create user-specific runtime state inside dist.
 ; Never ship settings, tokens, logs, caches, or downloaded dependencies.
-Source: "..\dist\Vocari\*"; DestDir: "{app}"; Excludes: "config.json,config.json.bak,.config.json.*.tmp,.config.json.bak.*.tmp,logs\*,silero_cache\*,runtime_deps\*,assets\branding\banner_github.png"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\Vocari\*"; DestDir: "{app}"; Excludes: ".last-update-notice,*.gguf,*.pt,*.onnx,*.log,.config.key,config.json,config.json.bak,.config.json.*.tmp,.config.json.bak.*.tmp,logs\*,silero_cache\*,runtime_deps\*,assets\branding\banner_github.png"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [InstallDelete]
@@ -92,6 +93,13 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; S
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\Vocari VoxCPM2 Preview')) <> 0 then
+    Result := 'Install only in the dedicated Vocari VoxCPM2 Preview folder.';
+end;
+
 function VCRedistNeedsInstall: Boolean;
 var
   Version: String;

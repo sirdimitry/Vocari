@@ -26,6 +26,7 @@ from vocari.tts.language import detect_language, split_by_script
 from vocari.tts.piper_provider import PiperTTSProvider
 from vocari.tts.registry import get_active_provider
 from vocari.tts.service import pick_voice, resolve_lang
+from vocari.tts.vox_provider import VoxProvider
 from vocari.tts.silero_provider import SileroTTSProvider
 from vocari.tts.synthesis_worker import SynthesisPart, SynthesisWorker
 
@@ -58,7 +59,7 @@ class TTSQueue(QObject):
 
         # Messages that arrived while all 7 stage slots were taken — tried
         # again (via add_speaker) whenever a slot frees up.
-        self._backlog: deque[tuple[str, str, float]] = deque()  # text, author, deadline
+        self._backlog: deque[tuple[str, str, float, bool]] = deque()  # text, author, deadline, local Vox only
         # Keep skipped jobs alive until their threads finish as well.
         self._synthesis_jobs: dict[QThread, SynthesisWorker] = {}
         self._shutting_down = False
@@ -116,15 +117,19 @@ class TTSQueue(QObject):
 
         self._cancel_deferred()  # a pending playback start or post-speech hold
         for worker in self._synthesis_jobs.values():
-            if worker.instance_id == speaker.id and isinstance(worker.provider, SileroTTSProvider):
+            if worker.instance_id == speaker.id and isinstance(worker.provider, (SileroTTSProvider, VoxProvider)):
                 worker.cancel()
         self.audio_player.stop()  # silent, and unlike skip() it won't re-trigger on_finished
-        logger.info("Пропуск фразы по хоткею: '%s' (id=%d)", speaker.text, speaker.id)
+        logger.info("Пропуск фразы id=%d", speaker.id)
         self.window.retire_speaker(speaker.id)
+
+    def stop_vox(self) -> None:
+        if any(i.slot == 0 and i.vox_only for i in self.window.stage.instances):
+            self.skip_current()
 
     def enqueue(self, text: str, author: str = "") -> bool:
         """Accept a message, or return False when the waiting reserve is full."""
-        if self._shutting_down:
+        if self._shutting_down or (self.config.tts.provider == "vox" and not self.config.tts.vox_enabled):
             return False
         # The bubble-settings preview parks an instance in the speaking slot
         # with no synthesis and no auto-exit — if it's still up (the user
@@ -140,10 +145,12 @@ class TTSQueue(QObject):
         # Move older requests first, and discard expired ones before checking
         # capacity. A fresh arrival must never overtake the existing reserve.
         self._on_slot_freed()
+        vox_only = self.config.tts.provider == "vox"
         deadline = time.monotonic() + MAX_QUEUE_WAIT_SECONDS
         if not self._backlog:
             inst = self.window.add_speaker(text, author)
             if inst is not None:
+                inst.vox_only = vox_only
                 inst.queue_deadline = deadline
                 return True
         # Read the shared config at admission so UI changes apply immediately.
@@ -152,7 +159,7 @@ class TTSQueue(QObject):
         if len(self._backlog) >= limit:
             logger.warning("TTS-очередь: резерв заполнен (лимит %d), новое сообщение отклонено", limit)
             return False
-        self._backlog.append((text, author, deadline))
+        self._backlog.append((text, author, deadline, vox_only))
         logger.debug("TTS-очередь: сообщение ждёт в резерве (%d в резерве)", len(self._backlog))
         return True
 
@@ -178,11 +185,12 @@ class TTSQueue(QObject):
         if expired:
             logger.warning("TTS-очередь: истекло время ожидания, удалено из резерва: %d", expired)
         while self._backlog:
-            text, author, deadline = self._backlog[0]
+            text, author, deadline, vox_only = self._backlog[0]
             inst = self.window.add_speaker(text, author)
             if inst is None:
                 break
             self._backlog.popleft()
+            inst.vox_only = vox_only
             inst.queue_deadline = deadline
             logger.debug(
                 "TTS-очередь: сообщение из резерва выходит на сцену (%d осталось в резерве)",
@@ -272,6 +280,9 @@ class TTSQueue(QObject):
         just the message — the sender's name is already shown there
         separately, so the announcement is audio-only, prepended here."""
         config = self.config.bubble
+        if self.config.tts.provider == "vox":
+            intro = config.announce_phrase.replace("Ник", inst.author) if config.announce_nick and inst.author else ""
+            return [SynthesisPart((intro + " " + inst.text).strip(), "", "multi")]
         parts: list[SynthesisPart] = []
 
         if config.announce_nick and inst.author:
@@ -298,14 +309,14 @@ class TTSQueue(QObject):
         inst = self.window.stage.get(instance_id)
         if inst is None:
             return
+        if getattr(inst, "vox_only", False) and self.config.tts.provider != "vox":
+            self.window.retire_speaker(instance_id)
+            return
+        inst.vox_only = self.config.tts.provider == "vox"
         parts = self._synthesis_parts(inst)
         rate = f"{self.config.tts.rate_percent:+d}%"
         provider = get_active_provider(self.config.tts, self.providers)
-        logger.info(
-            "TTS-очередь: синтез %s provider=%s",
-            " + ".join(f"'{p.text}' voice={p.voice}" for p in parts),
-            self.config.tts.provider,
-        )
+        logger.info("TTS provider=%s", self.config.tts.provider)
 
         self._speaker_arrived_at = time.monotonic()
 
@@ -368,12 +379,7 @@ class TTSQueue(QObject):
             return
 
         if error:
-            inst = self.window.stage.get(instance_id)
-            text = inst.text if inst is not None else "?"
-            logger.error(
-                "TTS-очередь: синтез не удался для '%s' (id=%d), пропускаю сообщение: %s",
-                text, instance_id, error,
-            )
+            logger.error("Ошибка TTS id=%d", instance_id)
             self.window.retire_speaker(instance_id)
             return
 

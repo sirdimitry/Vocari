@@ -14,6 +14,7 @@ logger = get_logger("settings_window")
 
 PROVIDERS = [
     ("edge", "Edge TTS (облако, бесплатно)"),
+    ("vox", "VoxCPM2 (Preview, локально)"),
     ("silero", "Silero (локально, офлайн)"),
     ("piper", "Piper (локально, офлайн, быстрее Silero)"),
 ]
@@ -189,6 +190,19 @@ class TTSTab(QWidget):
 
     def _refresh_for_provider(self) -> None:
         provider = self._current_provider()
+        vox = provider == "vox"
+        for widget in (self.voice_ru_combo, self.voice_en_combo):
+            widget.setEnabled(not vox and not self.config.tts.random_voice)
+        for widget in (self.random_voice_toggle, self.auto_detect_toggle):
+            widget.setEnabled(not vox)
+        self.manual_lang_combo.setEnabled(not vox and not self.config.tts.auto_detect_language)
+        self.random_hint.setVisible(not vox)
+        self.rate_hint.setText("Скорость задаётся движком.")
+        if vox:
+            self.rate_spin.setEnabled(False)
+            self.rate_hint.hide()
+            self.voices_hint.setText("Общий голос RU / EN. Включите и настройте его на вкладке VoxCPM2.")
+            return
         is_offline = provider in ("silero", "piper")
 
         ru_pool = self._voice_pool(provider, "ru")

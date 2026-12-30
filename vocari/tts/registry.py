@@ -7,4 +7,4 @@ from vocari.tts.base import TTSProvider
 
 
 def get_active_provider(config: TTSConfig, providers: dict[str, TTSProvider]) -> TTSProvider:
-    return providers.get(config.provider, providers["edge"])
+    return providers[config.provider]

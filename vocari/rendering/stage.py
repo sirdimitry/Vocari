@@ -100,6 +100,7 @@ class AvatarInstance:
     # Monotonic deadline assigned by TTSQueue, preserved from the reserve.
     # None for previews or instances created outside the speech queue.
     queue_deadline: float | None = None
+    vox_only: bool = False
 
 
 class Stage:

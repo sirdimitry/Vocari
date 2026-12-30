@@ -8,24 +8,22 @@ Turns a set of PNG layers into a talking 2D character for streaming: a transpare
 
 <p align="center"><img src="docs/preview.png" width="420" alt="The Ariral avatar, rendered by Vocari"></p>
 
-## Installation
+## VoxCPM2 Preview · Windows x64
 
-**[Download the Windows installer](https://github.com/sirdimitry/Vocari/releases/tag/latest)** — a permanent link that always points at the latest build. Download `VocariSetup-X.Y.Z.exe` and run it. The installer:
-- installs the app into `%LOCALAPPDATA%\Programs\Vocari` — **no administrator rights, no UAC** (same as VS Code/Discord);
-- silently installs the Microsoft Visual C++ Redistributable if it's missing (the one step where Windows asks for confirmation once — it's a system component, python312.dll won't start without it, but it's already present on most machines anyway);
-- creates Start Menu and desktop shortcuts, and a proper uninstall entry under "Add or remove programs".
+Run `VocariVoxCPM2PreviewSetup-0.29.0-preview.1.exe`. The preview uses its own shortcuts, settings and folder under `%LOCALAPPDATA%\Programs\Vocari VoxCPM2 Preview`. The installer contains no speech weights. Keep the stable installation separate.
 
-**Updating to 0.28.2 on Windows** — Exit Vocari from the system tray and run `VocariSetup-0.28.2.exe` in the same installation folder to keep your settings and downloaded voices.
+1. Open **Settings → VoxCPM2**. The feature starts off. Download the shared model (3,573,505,568 bytes) and one engine. Vulkan (30,696,248 bytes) selects NVIDIA automatically. CUDA 12.4 (780,986,837 bytes) is experimental and needs a compatible NVIDIA driver. CPU requires explicit selection and the Vulkan package.
+2. Allow space for unpacking and a second copy during repair. Target hardware is an RTX 3070/3080 with spare VRAM. A 6 GB GTX 1660 Ti Max-Q generated short samples with memory pressure. Check headroom before streaming.
+3. Enable VoxCPM2. Choose a preset or type a description, set a seed and try a short phrase. RU and EN share a voice. Results may vary. Playback starts **after the full message is generated**. The first run verifies files and loads the model. Skip interrupts generation and a later request may reload the model.
+4. Switch off to release the server. Select another provider manually on the TTS tab. You can cancel downloads or remove each component after confirmation. Select the corresponding backend to remove another engine.
 
-Silero now finishes any ongoing model computation before starting the next one after a skip. Vocari closes the audio stream when playback ends, when you skip a message, or when playback fails to start. On exit, it waits for background synthesis to finish.
+Downloads use pinned SHA-256 checks and a staging directory. Speech goes to a private loopback server with a random key, one request at a time and a 240-second timeout. There is no automatic cloud fallback. Vox metrics omit message text. Keep application logs and settings private.
 
-The installer is unsigned. You can compare its SHA-256 checksum with the one on the [Windows release page](https://github.com/sirdimitry/Vocari/releases/tag/latest) using PowerShell.
+At startup Vocari checks public GitHub releases in the background, including previews. **About → Check for updates** repeats the check. **Update** opens the release page in your browser. No files are installed automatically.
 
-```powershell
-Get-FileHash .\VocariSetup-0.28.2.exe -Algorithm SHA256
-```
+[OpenBMB/VoxCPM](https://github.com/OpenBMB/VoxCPM) · [ggml-org/VoxCPM2-GGUF](https://huggingface.co/ggml-org/VoxCPM2-GGUF) — [Apache-2.0](installer/notices/VoxCPM-Apache-2.0.txt)
 
-Want to run from source or build it yourself — see "For developers" below.
+[ggml-org/llama.cpp b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) — [MIT](installer/notices/llama.cpp-MIT.txt)
 
 ### EndeavourOS / Arch Linux
 
@@ -155,12 +153,11 @@ curl -L -o installer\vc_redist.x64.exe https://aka.ms/vs/17/release/vc_redist.x6
 .\.venv\Scripts\python.exe installer\build_installer.py
 ```
 
-The result is `installer\output\VocariSetup-X.Y.Z.exe` (a single file, ~70 MB) — that's what you hand out. It:
-- installs the app into `%LOCALAPPDATA%\Programs\Vocari` — **no administrator rights, no UAC** (same as VS Code/Discord), and `config.json`/`logs`/`silero_cache` are written there without issue;
+The result is `installer\output\VocariVoxCPM2PreviewSetup-X.Y.Z.exe` (a single file, ~70 MB) — that's what you hand out. It:
+- installs the app into `%LOCALAPPDATA%\Programs\Vocari VoxCPM2 Preview` — **no administrator rights, no UAC** (same as VS Code/Discord), and `config.json`/`logs`/`silero_cache` are written there without issue;
 - installs the VC++ Redistributable if needed (this is the one step where Windows will ask for confirmation once — it's a system component, there's no way around that);
 - creates Start Menu and desktop shortcuts, and a proper uninstall through "Add or remove programs".
 
-If a client still gets the error even after installing via `VocariSetup` — their antivirus most likely deleted or quarantined files under `_internal\` (unsigned PyInstaller builds often trigger false positives). Have them check the antivirus log/quarantine and add the folder to exclusions.
 
 ## Twitch bot
 
@@ -214,7 +211,3 @@ The version lives in one place — [vocari/__version__.py](vocari/__version__.py
 - **MAJOR** — after a stable release (v1.0), for breaking changes.
 
 For significant changes, the version in `__version__.py` needs to be bumped by hand and, optionally, tagged with the matching git tag (`git tag vX.Y.Z`) on the release commit.
-
----
-
-vibe-coded by — [@sirdimitry](https://github.com/sirdimitry)

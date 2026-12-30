@@ -516,4 +516,4 @@ class BubbleTab(QWidget):
         text = self.test_text.toPlainText().strip() or random_poem()
         nick = self.test_nick.text().strip()
         self.tts_queue.enqueue(text, nick)
-        logger.info("Тест облачка: '%s' от '%s'", text, nick or "—")
+        logger.info("Тест облачка")

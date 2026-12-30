@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from vocari.updates import Updates
 from vocari.__version__ import __version__
 from vocari.branding import app_icon
 from vocari.logging_setup import get_logger
@@ -36,7 +37,7 @@ class TrayController:
         self.about_dialog: AboutDialog | None = None
 
         self.tray = QSystemTrayIcon(app_icon())
-        self.tray.setToolTip(f"Vocari v{__version__}")
+        self.tray.setToolTip(f"Vocari VoxCPM2 Preview v{__version__}")
 
         menu = QMenu()
         self.toggle_action = menu.addAction("Скрыть аватар")
@@ -60,6 +61,13 @@ class TrayController:
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._on_activated)
         self.tray.show()
+        self.updates = Updates(app)
+        self.updates.available.connect(self._notify_update)
+        self.tray.messageClicked.connect(self._show_about)
+        app.aboutToQuit.connect(self.updates.shutdown)
+
+    def _notify_update(self, version):
+        self.tray.showMessage("Обновление Vocari", f"Доступна версия {version}. Нажмите для подробностей.")
 
     def _sync_toggle_text(self) -> None:
         self.toggle_action.setText("Скрыть аватар" if self.window.isVisible() else "Показать аватар")
@@ -95,7 +103,7 @@ class TrayController:
         # recreated each click, matching how log_window/settings_window are
         # already just shown/raised instead of rebuilt.
         if self.about_dialog is None:
-            self.about_dialog = AboutDialog()
+            self.about_dialog = AboutDialog(updates=self.updates)
         self.about_dialog.show()
         self.about_dialog.raise_()
         self.about_dialog.activateWindow()

@@ -205,6 +205,10 @@ class HotkeyConfig:
 
 @dataclass
 class TTSConfig:
+    vox_enabled: bool = False
+    vox_backend: str = "vulkan"
+    vox_description: str = "A deep male narrator, warm and calm"
+    vox_seed: int = 42
     provider: str = "edge"  # "edge" (cloud, free, no setup) | "silero" | "piper" (both local/offline)
     voice_ru: str = "ru-RU-SvetlanaNeural"  # edge-tts voice
     voice_en: str = "en-US-JennyNeural"  # edge-tts voice

@@ -25,6 +25,7 @@ from vocari.tts.edge_provider import EdgeTTSProvider
 from vocari.tts.piper_provider import PiperTTSProvider
 from vocari.tts.service import enforce_length_limit
 from vocari.tts.silero_provider import SileroTTSProvider
+from vocari.tts.vox_provider import VoxProvider
 from vocari.tts.tts_queue import TTSQueue
 from vocari.twitch.bot_controller import TwitchBotController
 from vocari.ui.log_window import LogWindow
@@ -107,7 +108,7 @@ def main() -> None:
     if sys.platform == "win32":
         import ctypes
         try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Vocari.Vocari.App")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Vocari.VoxCPM2.Preview")
         except OSError:
             pass
 
@@ -243,7 +244,7 @@ def main() -> None:
         settings_window.bindings_tab.refresh_models()
         logger.info("Оверлей обновлён: модель '%s'", new_model.name)
 
-    tts_providers = {"edge": EdgeTTSProvider(), "silero": SileroTTSProvider(), "piper": PiperTTSProvider()}
+    tts_providers = {"vox": VoxProvider(config.tts), "edge": EdgeTTSProvider(), "silero": SileroTTSProvider(), "piper": PiperTTSProvider()}
     audio_player = AudioPlayer()
     tts_queue = TTSQueue(config, tts_providers, audio_player, window)
 
@@ -279,12 +280,10 @@ def main() -> None:
             return
         blocked_word = find_blacklisted_word(command_text, config.twitch.blacklist_words)
         if blocked_word:
-            logger.info("Twitch: %s — заблокировано слово '%s'", message.display_name, blocked_word)
+            logger.info("Twitch: блокировка фильтром")
             return
         text, truncated = enforce_length_limit(command_text, config.tts)
-        logger.info(
-            "Twitch !tts от %s: '%s'%s", message.display_name, text, " (обрезано)" if truncated else ""
-        )
+        logger.info("Twitch TTS")
         # Lets Settings -> Ники offer this nick for a model binding right
         # away, mid-stream, instead of requiring it to be typed by hand -
         # Chat discovery is debounced and does not allocate hidden rows.
@@ -323,6 +322,7 @@ def main() -> None:
         # Stop producers before saving/destroying their QObject owners. Each
         # shutdown waits until its background threads can no longer signal Qt.
         twitch_bot.stop(wait=True)
+        tts_providers["vox"].stop()
         tts_queue.shutdown()
         settings_window.shutdown_background_tasks()
         hotkey_manager.shutdown()

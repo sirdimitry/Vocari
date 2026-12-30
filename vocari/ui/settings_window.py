@@ -29,6 +29,7 @@ from vocari.ui.model_tab import ModelTab
 from vocari.ui.piper_tab import PiperTab
 from vocari.ui.render_tab import RenderTab
 from vocari.ui.silero_tab import SileroTab
+from vocari.ui.vox_tab import VoxTab
 from vocari.ui.tts_tab import TTSTab
 from vocari.ui.twitch_tab import TwitchTab
 
@@ -63,7 +64,7 @@ class SettingsWindow(QWidget):
     ):
         super().__init__()
         self.config = config
-        self.setWindowTitle(f"Vocari — настройки (v{__version__})")
+        self.setWindowTitle(f"Vocari VoxCPM2 Preview — настройки (v{__version__})")
         self.setWindowIcon(app_icon())
         # One fixed window size for every tab (tabs used to resize the window
         # to whatever the current one needed, so switching tabs made it jump
@@ -95,6 +96,8 @@ class SettingsWindow(QWidget):
         tabs.addTab(self._wrap(self.bindings_tab), "Ники")
         self.tts_tab = TTSTab(config)
         tabs.addTab(self._wrap(self.tts_tab), "TTS")
+        self.vox_tab = VoxTab(config, tts_providers["vox"], self.tts_tab.provider_combo, tts_queue)
+        tabs.addTab(self._wrap(self.vox_tab), "VoxCPM2")
         silero_provider = tts_providers["silero"]
         assert isinstance(silero_provider, SileroTTSProvider)
         self.silero_tab = SileroTab(silero_provider, self.tts_tab.set_silero_voices)
@@ -134,5 +137,6 @@ class SettingsWindow(QWidget):
         self.hide()
 
     def shutdown_background_tasks(self) -> None:
+        self.vox_tab.shutdown()
         self.silero_tab.shutdown()
         self.piper_tab.shutdown()

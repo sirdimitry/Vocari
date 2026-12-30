@@ -14,6 +14,7 @@ config.json.bak
 .config.json.bak.*.tmp
 .config.key
 logs/
+.last-update-notice
 silero_cache/
 runtime_deps/
 

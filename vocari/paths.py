@@ -51,7 +51,10 @@ def app_root() -> Path:
         return _cached_root
 
     override = os.environ.get("VOCARI_HOME")
-    if override:
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        # A development override must never redirect the installed preview into stable data.
+        root = install_root()
+    elif override:
         root = Path(override).expanduser().resolve()
         root.mkdir(parents=True, exist_ok=True)
     elif getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
